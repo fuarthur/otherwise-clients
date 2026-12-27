@@ -12,7 +12,11 @@ export async function checkTourScopes({context,base,output,catalog}) {
   const mode=value=>page.locator('[data-tour-action="scope-mode"][value="'+value+'"]');
   const choice=id=>page.locator('[data-tour-action="scope-choice"][value='+JSON.stringify(id)+']');
   const start=()=>page.locator('[data-tour-action="start"]');
-  const open=async()=>{await page.locator('[data-galaxy-action="tour"]').click();await status('ready');};
+  const open=async()=>{
+    await page.locator('[data-galaxy-action="tour"]').click();
+    await page.waitForFunction(()=>['ready','error'].includes(document.querySelector('.galaxy-root')?.dataset.tourStatus));
+    assert.equal(await page.locator('.galaxy-root').getAttribute('data-tour-status'),'ready',await page.locator('.galaxy-tour-error').textContent());
+  };
   const exit=async()=>{await page.keyboard.press('Escape');await status('idle');};
   const first=catalog.find(topic=>topic.id==='Photography'),single=catalog.find(topic=>topic.id==='Education');
   const second=catalog.find(topic=>topic.domain===first.domain&&topic.id!==first.id);
@@ -22,9 +26,13 @@ export async function checkTourScopes({context,base,output,catalog}) {
     await action({type:'SET_SETTINGS',patch:{tutorialSeen:true,tutorialActive:false,soundEffectsEnabled:false,galaxyTourMusic:'off',language:'en'}});
     for(const topic of [first,second,single,outside])await action({type:'ADD_INTEREST',topic});
     await page.reload();await page.locator('[data-view="map"]').click();await page.locator('.galaxy-canvas').waitFor();
+    await page.locator('[data-galaxy-action="view-options"]').click();
+    await page.locator('.galaxy-custom-list button').filter({hasText:outside.topic}).click();
+    assert.equal(await page.locator('.galaxy-detail').getAttribute('data-selected-id'),outside.id);
     await open();assert.equal(await page.locator('[data-tour-action="scope-mode"]').count(),3,'The setup must offer all, group and category modes');
     assert.equal(await mode('all').getAttribute('aria-pressed'),'true');
     assert.match(await page.locator('.galaxy-tour-summary').innerText(),/3 stops/);
+    assert.equal(await page.locator('.galaxy-tour-skipped li').innerText(),outside.id);
     await mode('group').click();await status('error');assert.equal(await start().isDisabled(),true);
     assert.match(await page.locator('.galaxy-tour-error').innerText(),/group/i);
     const smallState=await action({type:'CREATE_INTEREST_GROUP',name:'One mapped topic',interestIds:[single.id,outside.id]});
@@ -52,6 +60,12 @@ export async function checkTourScopes({context,base,output,catalog}) {
     }
     const after=await page.evaluate(async()=>{const {state}=await chrome.runtime.sendMessage({type:'GET_STATE'});return {approved:state.approved,interestGroups:state.interestGroups,explored:state.explored,stats:state.stats};});
     assert.deepEqual(after,before);
+    await exit();
+    assert.equal(await page.locator('.galaxy-detail').getAttribute('data-selected-id'),outside.id);
+    await page.locator('.galaxy-search').fill(single.topic);
+    await page.locator('.galaxy-result[data-galaxy-topic="Education"]').click();
+    await open();await start().click();await status('playing');
+    assert.equal(await page.locator('.galaxy-tour-caption h2').innerText(),single.topic);
     await exit();await open();await mode('category').click();await status('error');
     await choice(single.domain).check();await status('error');assert.equal(await start().isDisabled(),true);
     await choice('Other').check();await status('error');assert.equal(await start().isDisabled(),true);

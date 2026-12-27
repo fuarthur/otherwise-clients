@@ -65,14 +65,19 @@ async function search(graph, from, targets, checkpoint) {
   return {depth, cost, paths};
 }
 
+function reverseLeg(leg) {
+  return {...leg, from: leg.to, to: leg.from,
+    nodeIds: leg.nodeIds.toReversed(), distances: leg.distances.toReversed()};
+}
+
 async function pathBetween(graph, from, to, checkpoint) {
   const reverse = compare(from, to) > 0, start = reverse ? to : from, end = reverse ? from : to;
   const result = await search(graph, start, new Set([end]), checkpoint);
   if (!result.paths.has(end)) return null;
-  const nodeIds = [...result.paths.get(end)];
-  if (reverse) nodeIds.reverse();
+  const nodeIds = result.paths.get(end);
   const distances = nodeIds.slice(1).map((id, i) => graph.adjacency.get(nodeIds[i]).find(edge => edge.id === id).distance);
-  return {from, to, nodeIds, distances, hops: distances.length, distance: result.cost.get(end)};
+  const leg = {from: start, to: end, nodeIds, distances, hops: distances.length, distance: result.cost.get(end)};
+  return reverse ? reverseLeg(leg) : leg;
 }
 
 export async function planTourRoute(graph, input, options = {}) {
@@ -96,13 +101,14 @@ export async function planTourRoute(graph, input, options = {}) {
     const remaining = new Set(stopIds);
     let current = input.startId ?? stopIds[0];
     stopIds = [current]; remaining.delete(current);
-    while (remaining.size) {
+    while (remaining.size > 1) {
       const result = await search(graph, current, remaining, checkpoint);
       const next = [...remaining].filter(id => result.depth.has(id)).sort((a, b) =>
         result.depth.get(a) - result.depth.get(b) || result.cost.get(a) - result.cost.get(b) || compare(a, b))[0];
-      if (!next) { stopIds.push(...[...remaining].sort(compare)); break; }
+      if (!next) break;
       stopIds.push(next); remaining.delete(next); current = next;
     }
+    stopIds.push(...[...remaining].sort(compare));
   }
   const issues = [];
   for (let i = 1; i < stopIds.length; i++) {
@@ -110,7 +116,10 @@ export async function planTourRoute(graph, input, options = {}) {
     if (!leg) { issues.push({code:'unreachable',from:stopIds[i - 1],to:stopIds[i]}); break; }
     legs.push(leg);
   }
-  const returnLeg = issues.length ? null : await pathBetween(graph, stopIds.at(-1), stopIds[0], checkpoint);
+  let returnLeg = null;
+  if (!issues.length) {
+    returnLeg = legs.length === 1 ? reverseLeg(legs[0]) : await pathBetween(graph, stopIds.at(-1), stopIds[0], checkpoint);
+  }
   await checkpoint();
   return {graphId: graph.id, stopIds, legs, returnLeg, skipped, issues};
 }

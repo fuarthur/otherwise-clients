@@ -546,7 +546,8 @@ export function createGalaxyMap({container, catalog, layout, state = {}, languag
     if(tourScope.mode!=='all')tourScopeSelections[tourScope.mode]=tourScope.ids;
     if(ifChanged&&JSON.stringify(previous?.topics)===JSON.stringify(tourScope.topics)){updateTourControls();return;}
     const topics=tourScope.topics,selected=tourOrigin?.view.selected??view.selected;
-    try {await tour.load({topics,...(topics.includes(selected)?{startId:selected}:{})});}
+    const startId=data.byId.has(selected)&&topics.includes(selected)?selected:undefined;
+    try {await tour.load({topics,startId});}
     catch(error){tourError(error);}
   }
   async function prepareTour() {
