@@ -21,6 +21,24 @@ test('equally short paths prefer lower total semantic distance and reverse consi
   assert.deepEqual(plan.returnLeg.nodeIds, ['D','C','A']);
 });
 
+test('a two-stop tour honors the selected start and reverses edge distances on return', async () => {
+  const graph = await buildTourGraph(makeTourData({edges:[['A','B',.2],['B','C',.3]]}));
+  const plan = await planTourRoute(graph, normalizeTourInput({topics:['A','C','a','missing'],startId:'C'}));
+  assert.deepEqual(plan.stopIds, ['C','A']);
+  assert.deepEqual(plan.legs, [{from:'C',to:'A',nodeIds:['C','B','A'],distances:[.3,.2],hops:2,distance:.5}]);
+  assert.deepEqual(plan.returnLeg, {from:'A',to:'C',nodeIds:['A','B','C'],distances:[.2,.3],hops:2,distance:.5});
+  assert.deepEqual(plan.skipped, [{input:'missing',reason:'missing'}]);
+});
+
+test('a disconnected final auto stop preserves the completed leg and reports the gap', async () => {
+  const graph = await buildTourGraph(makeTourData({ids:['C'],edges:[['A','B',.2]]}));
+  const plan = await planTourRoute(graph, normalizeTourInput({topics:['A','C','B']}));
+  assert.deepEqual(plan.stopIds, ['A','B','C']);
+  assert.deepEqual(plan.legs.map(leg=>leg.nodeIds), [['A','B']]);
+  assert.deepEqual(plan.issues, [{code:'unreachable',from:'B',to:'C'}]);
+  assert.equal(plan.returnLeg, null);
+});
+
 test('auto visits all resolved interests in a stable nearest-stop order without mutating inputs', async () => {
   const data = makeTourData({edges:[['A','B',.2],['B','C',.3],['C','D',.2]]});
   const graph = await buildTourGraph(data);
